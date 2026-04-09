@@ -274,16 +274,16 @@
   async function initSession() {
     try {
       const r = await fetch('/api/session', { method: 'POST' });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const { session_id } = await r.json();
-      sessionId = session_id;
-      $badge.textContent = session_id;
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.detail || `HTTP ${r.status}`);
+      sessionId = body.session_id;
+      $badge.textContent = sessionId;
       $dot.className = 'ok';
       $input.disabled = false;
       $send.disabled  = false;
       $input.focus();
     } catch (e) {
-      $badge.textContent = 'failed';
+      $badge.textContent = 'error';
       $dot.className = 'err';
       appendError('Could not create session: ' + e.message);
     }

@@ -1,12 +1,13 @@
 import json
+import os
 import anthropic
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, HTMLResponse
 from pydantic import BaseModel
 
 AGENT_ID = "agent_011CZtkub93328D7NgdG4wUm"
-ENV_ID = "env_01XXnB6w2BNkv1W5xZbBZNKG"
+ENV_ID   = "env_01XXnB6w2BNkv1W5xZbBZNKG"
 
 app = FastAPI()
 app.add_middleware(
@@ -16,23 +17,37 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Validate API key at startup so the error is obvious
+if not os.environ.get("ANTHROPIC_API_KEY"):
+    raise RuntimeError(
+        "ANTHROPIC_API_KEY is not set. "
+        "Run: export ANTHROPIC_API_KEY=sk-ant-..."
+    )
+
 client = anthropic.Anthropic()
+
+HTML_PATH = os.path.join(os.path.dirname(__file__), "agent_ui.html")
 
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    with open("agent_ui.html") as f:
+    with open(HTML_PATH) as f:
         return f.read()
 
 
 @app.post("/api/session")
 def create_session():
-    session = client.beta.sessions.create(
-        agent={"type": "agent", "id": AGENT_ID},
-        environment_id=ENV_ID,
-        betas=["managed-agents-2026-04-01"],
-    )
-    return {"session_id": session.id}
+    try:
+        session = client.beta.sessions.create(
+            agent={"type": "agent", "id": AGENT_ID},
+            environment_id=ENV_ID,
+            betas=["managed-agents-2026-04-01"],
+        )
+        return {"session_id": session.id}
+    except anthropic.APIError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 class MessageRequest(BaseModel):
@@ -77,7 +92,7 @@ def send_message(req: MessageRequest):
                         msg = getattr(event, "message", str(event))
                         yield f"data: {json.dumps({'type': 'error', 'message': msg})}\n\n"
                         break
-        except anthropic.APIError as e:
+        except Exception as e:
             yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
 
     return StreamingResponse(
