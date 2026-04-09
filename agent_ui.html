@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agent Chat</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f4f4f5;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      color: #18181b;
+    }
+
+    /* ── Header ── */
+    header {
+      background: #fff;
+      border-bottom: 1px solid #e4e4e7;
+      padding: 0 20px;
+      height: 52px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    header h1 { font-size: 15px; font-weight: 600; }
+
+    #session-badge {
+      font-size: 11px;
+      color: #71717a;
+      font-family: ui-monospace, 'Cascadia Code', monospace;
+      background: #f4f4f5;
+      border: 1px solid #e4e4e7;
+      padding: 2px 8px;
+      border-radius: 4px;
+      max-width: 200px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    #status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #d4d4d8;
+      margin-left: auto;
+      flex-shrink: 0;
+      transition: background 0.3s;
+    }
+    #status-dot.ok   { background: #22c55e; }
+    #status-dot.busy { background: #f59e0b; animation: pulse 1s infinite; }
+    #status-dot.err  { background: #ef4444; }
+
+    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.4; } }
+
+    /* ── Messages ── */
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 28px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    #empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      color: #a1a1aa;
+      pointer-events: none;
+      user-select: none;
+      padding-bottom: 60px;
+    }
+    #empty-state .icon { font-size: 36px; opacity: .5; }
+    #empty-state p { font-size: 14px; }
+
+    .row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      max-width: 780px;
+      width: 100%;
+      animation: fadeUp .18s ease;
+    }
+    .row.user { margin-left: auto; flex-direction: row-reverse; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .avatar {
+      width: 30px; height: 30px;
+      border-radius: 50%;
+      font-size: 12px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+    .avatar.user  { background: #3b82f6; color: #fff; }
+    .avatar.agent { background: #8b5cf6; color: #fff; }
+
+    .bubble {
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 14px;
+      line-height: 1.65;
+      max-width: calc(100% - 40px);
+      word-break: break-word;
+    }
+    .row.user .bubble {
+      background: #3b82f6;
+      color: #fff;
+      border-top-right-radius: 3px;
+      white-space: pre-wrap;
+    }
+    .row.agent .bubble {
+      background: #fff;
+      border: 1px solid #e4e4e7;
+      border-top-left-radius: 3px;
+    }
+
+    /* tools row inside agent bubble */
+    .tools {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 8px;
+    }
+    .tools:empty { display: none; }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      color: #15803d;
+      font-size: 11px;
+      font-family: ui-monospace, monospace;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+    .chip::before { content: '⚙\00a0'; }
+
+    /* agent text */
+    .agent-text { white-space: pre-wrap; display: block; }
+
+    /* blinking cursor */
+    .cursor {
+      display: inline-block;
+      width: 2px; height: 14px;
+      background: #a1a1aa;
+      vertical-align: text-bottom;
+      animation: blink 1s step-end infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:0;} }
+
+    /* error message */
+    .err-msg {
+      color: #ef4444;
+      font-style: italic;
+      font-size: 13px;
+    }
+    .err-msg::before { content: '⚠ '; }
+
+    /* ── Input area ── */
+    #footer {
+      background: #fff;
+      border-top: 1px solid #e4e4e7;
+      padding: 12px 20px 14px;
+      flex-shrink: 0;
+    }
+
+    #input-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+
+    #msg-input {
+      flex: 1;
+      padding: 9px 13px;
+      border: 1px solid #e4e4e7;
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: inherit;
+      resize: none;
+      outline: none;
+      line-height: 1.5;
+      max-height: 140px;
+      overflow-y: auto;
+      background: #fafafa;
+      transition: border-color .15s;
+    }
+    #msg-input:focus { border-color: #a78bfa; background: #fff; }
+    #msg-input:disabled { opacity: .55; cursor: not-allowed; }
+
+    #send-btn {
+      padding: 9px 18px;
+      height: 38px;
+      background: #8b5cf6;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background .15s;
+    }
+    #send-btn:hover:not(:disabled) { background: #7c3aed; }
+    #send-btn:disabled { background: #c4b5fd; cursor: not-allowed; }
+
+    #hint {
+      margin-top: 6px;
+      font-size: 11px;
+      color: #a1a1aa;
+      text-align: center;
+    }
+    #hint code { font-family: ui-monospace, monospace; }
+
+    /* Scrollbar */
+    #messages::-webkit-scrollbar { width: 5px; }
+    #messages::-webkit-scrollbar-track { background: transparent; }
+    #messages::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🤖 Agent Chat</h1>
+  <span id="session-badge">connecting…</span>
+  <div id="status-dot"></div>
+</header>
+
+<div id="messages">
+  <div id="empty-state">
+    <div class="icon">💬</div>
+    <p>Send a message to start</p>
+  </div>
+</div>
+
+<div id="footer">
+  <div id="input-row">
+    <textarea id="msg-input" rows="1" placeholder="Type a message… (Shift+Enter for newline)" disabled></textarea>
+    <button id="send-btn" disabled>Send</button>
+  </div>
+  <p id="hint">Agent <code>agent_011CZtkub93328D7NgdG4wUm</code> · Enter to send</p>
+</div>
+
+<script>
+  const $messages  = document.getElementById('messages');
+  const $input     = document.getElementById('msg-input');
+  const $send      = document.getElementById('send-btn');
+  const $badge     = document.getElementById('session-badge');
+  const $dot       = document.getElementById('status-dot');
+  const $empty     = document.getElementById('empty-state');
+
+  let sessionId   = null;
+  let busy        = false;
+
+  // ── Session ───────────────────────────────────────────────────────────
+  async function initSession() {
+    try {
+      const r = await fetch('/api/session', { method: 'POST' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const { session_id } = await r.json();
+      sessionId = session_id;
+      $badge.textContent = session_id;
+      $dot.className = 'ok';
+      $input.disabled = false;
+      $send.disabled  = false;
+      $input.focus();
+    } catch (e) {
+      $badge.textContent = 'failed';
+      $dot.className = 'err';
+      appendError('Could not create session: ' + e.message);
+    }
+  }
+
+  // ── DOM helpers ───────────────────────────────────────────────────────
+  function hideEmpty() {
+    if ($empty) $empty.style.display = 'none';
+  }
+
+  function scrollBottom() {
+    $messages.scrollTop = $messages.scrollHeight;
+  }
+
+  function appendUserBubble(text) {
+    hideEmpty();
+    const row = document.createElement('div');
+    row.className = 'row user';
+    const av = document.createElement('div');
+    av.className = 'avatar user';
+    av.textContent = 'Y';
+    const b = document.createElement('div');
+    b.className = 'bubble';
+    b.textContent = text;
+    row.append(av, b);
+    $messages.appendChild(row);
+    scrollBottom();
+  }
+
+  function createAgentBubble() {
+    hideEmpty();
+    const row = document.createElement('div');
+    row.className = 'row agent';
+
+    const av = document.createElement('div');
+    av.className = 'avatar agent';
+    av.textContent = 'A';
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+
+    const toolsEl = document.createElement('div');
+    toolsEl.className = 'tools';
+
+    const textEl = document.createElement('span');
+    textEl.className = 'agent-text';
+
+    const cursor = document.createElement('span');
+    cursor.className = 'cursor';
+
+    bubble.append(toolsEl, textEl, cursor);
+    row.append(av, bubble);
+    $messages.appendChild(row);
+    scrollBottom();
+
+    let text = '';
+    return {
+      appendText(chunk) {
+        text += chunk;
+        textEl.textContent = text;
+        scrollBottom();
+      },
+      addTool(name) {
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        chip.textContent = name;
+        toolsEl.appendChild(chip);
+        scrollBottom();
+      },
+      done()  { cursor.remove(); },
+      error() { cursor.remove(); },
+    };
+  }
+
+  function appendError(msg) {
+    hideEmpty();
+    const row = document.createElement('div');
+    row.className = 'row agent';
+    const av = document.createElement('div');
+    av.className = 'avatar agent';
+    av.textContent = 'A';
+    const b = document.createElement('div');
+    b.className = 'bubble';
+    const e = document.createElement('span');
+    e.className = 'err-msg';
+    e.textContent = msg;
+    b.appendChild(e);
+    row.append(av, b);
+    $messages.appendChild(row);
+    scrollBottom();
+  }
+
+  // ── Send ──────────────────────────────────────────────────────────────
+  async function send() {
+    const text = $input.value.trim();
+    if (!text || busy || !sessionId) return;
+
+    busy = true;
+    $input.value = '';
+    $input.style.height = 'auto';
+    $input.disabled = true;
+    $send.disabled  = true;
+    $dot.className  = 'busy';
+
+    appendUserBubble(text);
+    const bubble = createAgentBubble();
+
+    try {
+      const res = await fetch('/api/message', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ session_id: sessionId, message: text }),
+      });
+
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+      const reader  = res.body.getReader();
+      const decoder = new TextDecoder();
+      let   buf     = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop();  // keep incomplete line
+
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          let evt;
+          try { evt = JSON.parse(line.slice(6)); } catch { continue; }
+
+          if (evt.type === 'text')  { bubble.appendText(evt.text); }
+          if (evt.type === 'tool')  { bubble.addTool(evt.name); }
+          if (evt.type === 'done')  { bubble.done(); }
+          if (evt.type === 'error') { bubble.error(); appendError(evt.message); }
+        }
+      }
+    } catch (e) {
+      bubble.error();
+      appendError(e.message);
+    } finally {
+      busy            = false;
+      $input.disabled = false;
+      $send.disabled  = false;
+      $dot.className  = 'ok';
+      $input.focus();
+    }
+  }
+
+  // ── Input events ──────────────────────────────────────────────────────
+  $send.addEventListener('click', send);
+
+  $input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+
+  $input.addEventListener('input', () => {
+    $input.style.height = 'auto';
+    $input.style.height = Math.min($input.scrollHeight, 140) + 'px';
+  });
+
+  // ── Boot ──────────────────────────────────────────────────────────────
+  initSession();
+</script>
+</body>
+</html>
